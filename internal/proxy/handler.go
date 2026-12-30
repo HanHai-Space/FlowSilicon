@@ -19,6 +19,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -1368,8 +1369,11 @@ func HandleModelsRequest(c *gin.Context, apiKey string) {
 		return
 	}
 
-	// 设置响应头
+	// 设置响应头（跳过长度和传输编码头，避免过滤后响应体长度与 Content-Length 不一致）
 	for key, values := range resp.Header {
+		if strings.EqualFold(key, "Content-Length") || strings.EqualFold(key, "Transfer-Encoding") {
+			continue
+		}
 		for _, value := range values {
 			c.Header(key, value)
 		}
@@ -1379,7 +1383,7 @@ func HandleModelsRequest(c *gin.Context, apiKey string) {
 	var modelsResponse map[string]interface{}
 	if err := json.Unmarshal(respBody, &modelsResponse); err == nil {
 		if models, ok := modelsResponse["data"].([]interface{}); ok {
-			var filteredModels []interface{}
+			filteredModels := make([]interface{}, 0, len(models))
 			for _, model := range models {
 				if modelObj, ok := model.(map[string]interface{}); ok {
 					if modelID, ok := modelObj["id"].(string); ok && !isModelDisabled(modelID) {
@@ -1406,7 +1410,8 @@ func HandleModelsRequest(c *gin.Context, apiKey string) {
 		// 出错时使用原始响应
 	}
 
-	// 返回API的响应（可能经过过滤）
+	// 返回API的响应（可能经过过滤），并更新为过滤后的实际长度
+	c.Header("Content-Length", strconv.Itoa(len(respBody)))
 	c.Status(resp.StatusCode)
 	c.Writer.Write(respBody)
 
